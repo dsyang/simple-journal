@@ -5,6 +5,11 @@ Notion database.
 Entries are always saved to a local queue first, so journaling never depends on
 having wifi. The queue is flushed to Notion when a connection is available
 (automatically after writing, or on demand from the menu).
+
+This file is a humble shell: all decisions (validation, payload shape, queue
+draining, menu/dialog state) live in the pure `journal_core` module so they can
+be unit tested without KOReader. Here we only render those decisions into
+widgets and perform I/O.
 ]]
 
 local Dispatcher = require("dispatcher")
@@ -15,6 +20,7 @@ local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local LuaSettings = require("luasettings")
 local DataStorage = require("datastorage")
+local Core = require("journal_core")
 local logger = require("logger")
 local _ = require("gettext")
 local T = require("ffi/util").template
@@ -27,7 +33,15 @@ local rapidjson = require("rapidjson")
 
 local NOTION_VERSION = "2022-06-28"
 local NOTION_API = "https://api.notion.com/v1/pages"
-local MAX_TEXT_LEN = 1900 -- Notion caps a single rich_text content at 2000 chars
+
+-- This plugin's own directory, derived from the path of this source file, so we
+-- can find a sibling config.lua regardless of where KOReader is installed.
+local PLUGIN_DIR = debug.getinfo(1, "S").source:match("^@?(.*)[/\\]") or "."
+
+-- Translated strings for the semantic message keys returned by journal_core.
+local MESSAGES = {
+    needs_config = _("Set your Notion token and database ID first (Journal > Settings)."),
+}
 
 -- Editable settings, rendered as the Settings submenu. "secret" values are
 -- shown as set/not set rather than echoed back.
@@ -36,6 +50,10 @@ local SETTINGS_FIELDS = {
     { key = "database_id",    label = _("Database ID"),    prompt = _("Notion database ID"),        secret = true },
     { key = "title_property", label = _("Title property"), prompt = _("Title property name"),       secret = false },
 }
+
+local function entryWord(n)
+    return n == 1 and _("entry") or _("entries")
+end
 
 local JournalSync = WidgetContainer:extend{
     name = "journalsync",
@@ -49,11 +67,40 @@ local JournalSync = WidgetContainer:extend{
 function JournalSync:readSettings()
     local path = ("%s/journalsync.lua"):format(DataStorage:getSettingsDir())
     self.settings = LuaSettings:open(path)
-    self.token = self.settings:readSetting("token") or ""
-    self.database_id = self.settings:readSetting("database_id") or ""
-    -- Name of the Notion title property (default for a new database is "Name").
-    self.title_property = self.settings:readSetting("title_property") or "Name"
     self.queue = self.settings:readSetting("queue") or {}
+
+    -- Base credentials come from the in-app Settings menu (LuaSettings); an
+    -- optional config.lua in the plugin folder overrides them (handy to avoid
+    -- typing a long token on the device). Title property defaults to "Name".
+    local effective = Core.mergeConfig({
+        token = self.settings:readSetting("token") or "",
+        database_id = self.settings:readSetting("database_id") or "",
+        title_property = self.settings:readSetting("title_property") or "Name",
+    }, self:loadConfigFile())
+    self.token = effective.token
+    self.database_id = effective.database_id
+    self.title_property = effective.title_property
+end
+
+-- Load the optional config.lua from the plugin root. Returns its table, or nil
+-- if absent or invalid (a broken config never prevents the plugin from loading).
+function JournalSync:loadConfigFile()
+    local path = PLUGIN_DIR .. "/config.lua"
+    local chunk, err = loadfile(path)
+    if not chunk then
+        -- loadfile returns nil + message both when the file is missing and when
+        -- it has a syntax error; only the latter is worth warning about.
+        if not err:match("No such file") and not err:match("cannot open") then
+            logger.warn("JournalSync: ignoring invalid config.lua:", err)
+        end
+        return nil
+    end
+    local ok, cfg = pcall(chunk)
+    if not ok or type(cfg) ~= "table" then
+        logger.warn("JournalSync: config.lua did not return a table")
+        return nil
+    end
+    return cfg
 end
 
 function JournalSync:saveQueue()
@@ -62,7 +109,7 @@ function JournalSync:saveQueue()
 end
 
 function JournalSync:isConfigured()
-    return self.token ~= "" and self.database_id ~= ""
+    return Core.isConfigured(self.token, self.database_id)
 end
 
 ----------------------------------------------------------------------
@@ -103,7 +150,7 @@ function JournalSync:addToMainMenu(menu_items)
                     return T(_("Sync now (%1 queued)"), #self.queue)
                 end,
                 enabled_func = function()
-                    return self:isConfigured() and #self.queue > 0
+                    return Core.syncMenu(self:isConfigured(), #self.queue).enabled
                 end,
                 callback = function()
                     NetworkMgr:runWhenOnline(function() self:flushQueue(true) end)
@@ -126,9 +173,10 @@ function JournalSync:settingsMenu()
     for _, f in ipairs(SETTINGS_FIELDS) do
         items[#items + 1] = {
             text_func = function()
-                local shown = f.secret
-                    and (self[f.key] ~= "" and _("set") or _("not set"))
-                    or self[f.key]
+                local label = Core.settingLabel(f.secret, self[f.key])
+                local shown = label.kind == "secret"
+                    and (label.set and _("set") or _("not set"))
+                    or label.value
                 return T(_("%1: %2"), f.label, shown)
             end,
             keep_menu_open = true,
@@ -174,16 +222,15 @@ end
 ----------------------------------------------------------------------
 
 function JournalSync:newEntry()
-    if not self:isConfigured() then
-        UIManager:show(InfoMessage:new{
-            text = _("Set your Notion token and database ID first (Journal > Settings)."),
-        })
+    local view = Core.composeView(self:isConfigured())
+    if view.kind == "message" then
+        UIManager:show(InfoMessage:new{ text = MESSAGES[view.text] })
         return
     end
 
     local dialog
     dialog = InputDialog:new{
-        title = os.date("%Y-%m-%d"),
+        title = view.title,
         input = "",
         allow_newline = true,
         fullscreen = true,
@@ -200,7 +247,7 @@ function JournalSync:newEntry()
                 callback = function()
                     local text = dialog:getInputText()
                     UIManager:close(dialog)
-                    self:saveEntry(text)
+                    self:submitEntry(text)
                 end,
             },
         }},
@@ -209,14 +256,11 @@ function JournalSync:newEntry()
     dialog:onShowKeyboard()
 end
 
-function JournalSync:saveEntry(text)
-    if not text or text:gsub("%s", "") == "" then
+function JournalSync:submitEntry(text)
+    local entry = Core.makeEntry(text)
+    if not entry then
         return -- nothing typed; silently discard
     end
-    local entry = {
-        title = os.date("%Y-%m-%d"),
-        body = text,
-    }
     table.insert(self.queue, entry)
     self:saveQueue()
 
@@ -228,47 +272,10 @@ end
 -- Notion sync
 ----------------------------------------------------------------------
 
-local function entryWord(n)
-    return n == 1 and _("entry") or _("entries")
-end
-
--- Split a long string into <= MAX_TEXT_LEN chunks (Notion's per-text limit).
-local function chunkText(s)
-    local parts = {}
-    local i = 1
-    while i <= #s do
-        table.insert(parts, s:sub(i, i + MAX_TEXT_LEN - 1))
-        i = i + MAX_TEXT_LEN
-    end
-    if #parts == 0 then parts = { "" } end
-    return parts
-end
-
-function JournalSync:buildPayload(entry)
-    local children = {}
-    for _, part in ipairs(chunkText(entry.body)) do
-        table.insert(children, {
-            object = "block",
-            type = "paragraph",
-            paragraph = {
-                rich_text = { { type = "text", text = { content = part } } },
-            },
-        })
-    end
-    local properties = {}
-    properties[self.title_property] = {
-        title = { { text = { content = entry.title } } },
-    }
-    return {
-        parent = { database_id = self.database_id },
-        properties = properties,
-        children = children,
-    }
-end
-
 -- POST one entry to Notion. Returns true on success, or false + message.
 function JournalSync:postEntry(entry)
-    local body = rapidjson.encode(self:buildPayload(entry))
+    local body = rapidjson.encode(
+        Core.buildPayload(self.database_id, self.title_property, entry))
     local sink = {}
     socketutil:set_timeout(10, 30)
     local ok, code, _headers, status = https.request{
@@ -302,27 +309,20 @@ function JournalSync:flushQueue(show_result)
         return
     end
 
-    local synced, last_err = 0, nil
-    while #self.queue > 0 do
-        local ok, err = self:postEntry(self.queue[1])
-        if ok then
-            table.remove(self.queue, 1)
-            synced = synced + 1
-        else
-            last_err = err
-            break -- stop on first failure; keep the rest queued
-        end
-    end
+    local result = Core.drainQueue(self.queue, function(entry)
+        return self:postEntry(entry)
+    end)
+    self.queue = result.remaining
     self:saveQueue()
 
-    if last_err then
+    if result.error then
         UIManager:show(InfoMessage:new{
             text = T(_("%1. %2 %3 still queued."),
-                last_err, #self.queue, entryWord(#self.queue)),
+                result.error, #self.queue, entryWord(#self.queue)),
         })
-    elseif synced > 0 then
+    elseif result.synced > 0 then
         UIManager:show(InfoMessage:new{
-            text = T(_("Synced %1 %2 to Notion."), synced, entryWord(synced)),
+            text = T(_("Synced %1 %2 to Notion."), result.synced, entryWord(result.synced)),
         })
     end
 end

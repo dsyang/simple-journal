@@ -32,6 +32,23 @@ online) or on demand from the menu.
 - **Database ID** — paste the 32-char ID.
 - **Title property** — only change this if your database's title column isn't named `Name`.
 
+### Optional: credentials from a file
+
+Typing a long token on an e-ink keyboard is painful. Instead, copy
+[`config.example.lua`](journalsync.koplugin/config.example.lua) to
+`journalsync.koplugin/config.lua` and fill in your values:
+
+```lua
+return {
+    token = "ntn_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    database_id = "ab4800dbdbb44341b6f8f5c4240821f9",
+}
+```
+
+Values in `config.lua` override the in-app Settings menu. The file is gitignored,
+so your token stays out of version control. Leave a field out to fall back to the
+menu value.
+
 ## Deploy to your device
 
 A `.koplugin` folder is installed by copying it into KOReader's `plugins/` directory.
