@@ -170,7 +170,9 @@ end
 
 function JournalSync:settingsMenu()
     local items = {}
-    for _, f in ipairs(SETTINGS_FIELDS) do
+    -- NB: don't name the loop index `_` here -- it would shadow the gettext `_`
+    -- that the text_func closures below capture.
+    for _idx, f in ipairs(SETTINGS_FIELDS) do
         items[#items + 1] = {
             text_func = function()
                 local label = Core.settingLabel(f.secret, self[f.key])
