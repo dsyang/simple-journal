@@ -6,7 +6,7 @@ Run from the repo root in WSL/Linux:
     busted spec/journal_core_spec.lua
 ]]
 
-package.path = "journalsync.koplugin/?.lua;" .. package.path
+package.path = "simplejournal.koplugin/?.lua;" .. package.path
 local Core = require("journal_core")
 
 -- A fixed timestamp so date-based assertions are deterministic:

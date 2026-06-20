@@ -1,4 +1,4 @@
-# Journal (KOReader → Notion)
+# Simple Journal (KOReader → Notion)
 
 A small KOReader plugin to write short, text-only daily journal entries on your
 e-reader (Kindle, Kobo, etc.) and sync them to a Notion database.
@@ -35,8 +35,8 @@ online) or on demand from the menu.
 ### Optional: credentials from a file
 
 Typing a long token on an e-ink keyboard is painful. Instead, copy
-[`config.example.lua`](journalsync.koplugin/config.example.lua) to
-`journalsync.koplugin/config.lua` and fill in your values:
+[`config.example.lua`](simplejournal.koplugin/config.example.lua) to
+`simplejournal.koplugin/config.lua` and fill in your values:
 
 ```lua
 return {
@@ -54,7 +54,7 @@ menu value.
 A `.koplugin` folder is installed by copying it into KOReader's `plugins/` directory.
 
 1. Connect the device over USB.
-2. Copy the `journalsync.koplugin/` folder into `koreader/plugins/` on the device.
+2. Copy the `simplejournal.koplugin/` folder into `koreader/plugins/` on the device.
    - Kindle (jailbroken): typically `/mnt/us/koreader/plugins/`
    - Kobo: `.adds/koreader/plugins/`
 3. Restart KOReader. The plugin appears under **Tools (≡) → Journal**.

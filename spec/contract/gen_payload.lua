@@ -1,11 +1,11 @@
 -- Generate Notion page-create payloads from journal_core.buildPayload, so the
 -- live contract test POSTs the *exact* structure the plugin would send.
 -- Reads creds from config.lua (path via JOURNAL_CONFIG env, else the repo copy).
-package.path = "journalsync.koplugin/?.lua;" .. package.path
+package.path = "simplejournal.koplugin/?.lua;" .. package.path
 local Core = require("journal_core")
 local json = require("dkjson")
 
-local cfg_path = os.getenv("JOURNAL_CONFIG") or "journalsync.koplugin/config.lua"
+local cfg_path = os.getenv("JOURNAL_CONFIG") or "simplejournal.koplugin/config.lua"
 local config = assert(loadfile(cfg_path))()
 assert(config.database_id and config.database_id ~= "", "database_id missing in config")
 local db = config.database_id

@@ -55,8 +55,8 @@ local function entryWord(n)
     return n == 1 and _("entry") or _("entries")
 end
 
-local JournalSync = WidgetContainer:extend{
-    name = "journalsync",
+local SimpleJournal = WidgetContainer:extend{
+    name = "simplejournal",
     is_doc_only = false,
 }
 
@@ -64,8 +64,8 @@ local JournalSync = WidgetContainer:extend{
 -- Settings
 ----------------------------------------------------------------------
 
-function JournalSync:readSettings()
-    local path = ("%s/journalsync.lua"):format(DataStorage:getSettingsDir())
+function SimpleJournal:readSettings()
+    local path = ("%s/simplejournal.lua"):format(DataStorage:getSettingsDir())
     self.settings = LuaSettings:open(path)
     self.queue = self.settings:readSetting("queue") or {}
 
@@ -84,31 +84,31 @@ end
 
 -- Load the optional config.lua from the plugin root. Returns its table, or nil
 -- if absent or invalid (a broken config never prevents the plugin from loading).
-function JournalSync:loadConfigFile()
+function SimpleJournal:loadConfigFile()
     local path = PLUGIN_DIR .. "/config.lua"
     local chunk, err = loadfile(path)
     if not chunk then
         -- loadfile returns nil + message both when the file is missing and when
         -- it has a syntax error; only the latter is worth warning about.
         if not err:match("No such file") and not err:match("cannot open") then
-            logger.warn("JournalSync: ignoring invalid config.lua:", err)
+            logger.warn("SimpleJournal: ignoring invalid config.lua:", err)
         end
         return nil
     end
     local ok, cfg = pcall(chunk)
     if not ok or type(cfg) ~= "table" then
-        logger.warn("JournalSync: config.lua did not return a table")
+        logger.warn("SimpleJournal: config.lua did not return a table")
         return nil
     end
     return cfg
 end
 
-function JournalSync:saveQueue()
+function SimpleJournal:saveQueue()
     self.settings:saveSetting("queue", self.queue)
     self.settings:flush()
 end
 
-function JournalSync:isConfigured()
+function SimpleJournal:isConfigured()
     return Core.isConfigured(self.token, self.database_id)
 end
 
@@ -116,14 +116,14 @@ end
 -- Lifecycle / menu
 ----------------------------------------------------------------------
 
-function JournalSync:init()
+function SimpleJournal:init()
     self:readSettings()
     self:onDispatcherRegisterActions()
     self.ui.menu:registerToMainMenu(self)
 end
 
-function JournalSync:onDispatcherRegisterActions()
-    Dispatcher:registerAction("journalsync_new_entry", {
+function SimpleJournal:onDispatcherRegisterActions()
+    Dispatcher:registerAction("simplejournal_new_entry", {
         category = "none",
         event = "JournalNewEntry",
         title = _("New journal entry"),
@@ -131,13 +131,13 @@ function JournalSync:onDispatcherRegisterActions()
     })
 end
 
-function JournalSync:onJournalNewEntry()
+function SimpleJournal:onJournalNewEntry()
     self:newEntry()
     return true
 end
 
-function JournalSync:addToMainMenu(menu_items)
-    menu_items.journalsync = {
+function SimpleJournal:addToMainMenu(menu_items)
+    menu_items.simplejournal = {
         text = _("Journal"),
         sorting_hint = "tools",
         sub_item_table = {
@@ -168,7 +168,7 @@ end
 -- Settings editor
 ----------------------------------------------------------------------
 
-function JournalSync:settingsMenu()
+function SimpleJournal:settingsMenu()
     local items = {}
     -- NB: don't name the loop index `_` here -- it would shadow the gettext `_`
     -- that the text_func closures below capture.
@@ -190,7 +190,7 @@ function JournalSync:settingsMenu()
     return items
 end
 
-function JournalSync:editSetting(key, title, touchmenu)
+function SimpleJournal:editSetting(key, title, touchmenu)
     local dialog
     dialog = InputDialog:new{
         title = title,
@@ -223,7 +223,7 @@ end
 -- Composing an entry
 ----------------------------------------------------------------------
 
-function JournalSync:newEntry()
+function SimpleJournal:newEntry()
     local view = Core.composeView(self:isConfigured())
     if view.kind == "message" then
         UIManager:show(InfoMessage:new{ text = MESSAGES[view.text] })
@@ -258,7 +258,7 @@ function JournalSync:newEntry()
     dialog:onShowKeyboard()
 end
 
-function JournalSync:submitEntry(text)
+function SimpleJournal:submitEntry(text)
     local entry = Core.makeEntry(text)
     if not entry then
         return -- nothing typed; silently discard
@@ -275,7 +275,7 @@ end
 ----------------------------------------------------------------------
 
 -- POST one entry to Notion. Returns true on success, or false + message.
-function JournalSync:postEntry(entry)
+function SimpleJournal:postEntry(entry)
     local body = rapidjson.encode(
         Core.buildPayload(self.database_id, self.title_property, entry))
     local sink = {}
@@ -298,12 +298,12 @@ function JournalSync:postEntry(entry)
         return true
     end
     local resp = table.concat(sink)
-    logger.warn("JournalSync: Notion POST failed", code, status, resp)
+    logger.warn("SimpleJournal: Notion POST failed", code, status, resp)
     return false, T(_("Notion error (%1)"), tostring(code or status or "no connection"))
 end
 
 -- Push as many queued entries as possible, oldest first.
-function JournalSync:flushQueue(show_result)
+function SimpleJournal:flushQueue(show_result)
     if #self.queue == 0 then
         if show_result then
             UIManager:show(InfoMessage:new{ text = _("Nothing to sync.") })
@@ -329,4 +329,4 @@ function JournalSync:flushQueue(show_result)
     end
 end
 
-return JournalSync
+return SimpleJournal

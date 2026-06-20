@@ -11,7 +11,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 eval "$(luarocks path 2>/dev/null)" || true
-export JOURNAL_CONFIG="${JOURNAL_CONFIG:-journalsync.koplugin/config.lua}"
+export JOURNAL_CONFIG="${JOURNAL_CONFIG:-simplejournal.koplugin/config.lua}"
 
 lua5.4 spec/contract/gen_payload.lua
 TOKEN="$(lua5.4 -e "io.write(assert(loadfile(os.getenv('JOURNAL_CONFIG')))().token)")"
